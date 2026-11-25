@@ -1,6 +1,7 @@
-import type { DashRep, HeaderMap, PlaylistInfo, Variant } from "./types";
+import type { DashRep, HeaderMap, PlaylistInfo, SavedLink, Variant } from "./types";
 
 const esc = (s: string) => s.replace(/(["\\$`])/g, "\\$1");
+const escBat = (s: string) => s.replace(/%/g, "%%").replace(/"/g, '\\"');
 
 /** ffmpeg command that replays the captured headers (bash/zsh syntax). */
 export function ffmpegCmd(
@@ -26,6 +27,87 @@ export function ffmpegCmd(
 
   parts.push(`-i "${url}"`, "-c copy", `"${esc(name)}.mp4"`);
   return parts.join(" ");
+}
+
+/** ffmpeg command for Windows .bat scripts (cmd.exe syntax). */
+export function ffmpegBatCmd(
+  url: string,
+  headers: HeaderMap = {},
+  name = "output",
+): string {
+  const parts = ["ffmpeg"];
+  if (headers["user-agent"])
+    parts.push(`-user_agent "${escBat(headers["user-agent"])}"`);
+  if (headers.referer) parts.push(`-referer "${escBat(headers.referer)}"`);
+
+  const extra: string[] = [];
+  if (headers.origin) extra.push(`Origin: ${headers.origin}`);
+  if (headers.cookie) extra.push(`Cookie: ${headers.cookie}`);
+  if (headers.authorization)
+    extra.push(`Authorization: ${headers.authorization}`);
+  if (extra.length) {
+    const joined = extra.map(escBat).join("\\r\\n") + "\\r\\n";
+    parts.push(`-headers "${joined}"`);
+  }
+
+  parts.push(`-i "${url.replace(/%/g, "%%")}"`, "-c copy", `"${escBat(name)}.mp4"`);
+  return parts.join(" ");
+}
+
+/** Generates a ready-to-run .sh or .bat script with mkdir per folder and unique safe filenames. */
+export function buildBatchScript(
+  groups: { folderName: string; links: SavedLink[] }[],
+  format: "sh" | "bat",
+): string {
+  const lines: string[] =
+    format === "sh"
+      ? ["#!/usr/bin/env bash", "set -euo pipefail", ""]
+      : ["@echo off", "chcp 65001 >nul", ""];
+
+  const usedFolders = new Set<string>();
+
+  for (const { folderName, links } of groups) {
+    if (!links.length) continue;
+
+    let dir = safeFilename(folderName, "folder");
+    if (usedFolders.has(dir)) {
+      let n = 2;
+      while (usedFolders.has(`${dir} (${n})`)) n++;
+      dir = `${dir} (${n})`;
+    }
+    usedFolders.add(dir);
+
+    lines.push(
+      format === "sh"
+        ? `mkdir -p "${dir}"`
+        : `if not exist "${dir}" mkdir "${dir}"`,
+    );
+
+    const usedFiles = new Set<string>();
+    for (const link of links) {
+      const rawName = link.quality
+        ? `${link.title} - ${link.quality}`
+        : link.title;
+      let file = safeFilename(rawName, "video");
+      if (usedFiles.has(file)) {
+        let n = 2;
+        while (usedFiles.has(`${file} (${n})`)) n++;
+        file = `${file} (${n})`;
+      }
+      usedFiles.add(file);
+
+      const outPath = format === "sh" ? `${dir}/${file}` : `${dir}\\${file}`;
+      const cmd =
+        format === "sh"
+          ? ffmpegCmd(link.url, link.headers, outPath)
+          : ffmpegBatCmd(link.url, link.headers, outPath);
+      lines.push(cmd);
+    }
+
+    lines.push("");
+  }
+
+  return lines.join(format === "bat" ? "\r\n" : "\n");
 }
 /** Returns variants if this is a master playlist, otherwise null. */
 export function parseMaster(text: string, baseUrl: string): Variant[] | null {

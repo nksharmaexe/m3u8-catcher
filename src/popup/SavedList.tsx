@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ffmpegCmd, safeFilename } from "../lib";
+import { buildBatchScript, ffmpegCmd, safeFilename } from "../lib";
 import { UNSORTED } from "../types";
 import type { Folder, SavedLink } from "../types";
 import { CopyButton } from "./CopyButton";
-import { downloadJson } from "./download";
+import { downloadJson, downloadText } from "./download";
 import {
   IconCheck,
   IconChevron,
@@ -271,6 +271,40 @@ function FolderSection({
                         <IconDownload className="btn-icon" />
                         <span>Export JSON</span>
                       </button>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        onClick={() => {
+                          downloadText(
+                            `${safeFilename(folder.name, "folder")}.sh`,
+                            buildBatchScript(
+                              [{ folderName: folder.name, links }],
+                              "sh",
+                            ),
+                          );
+                          close();
+                        }}
+                      >
+                        <IconTerminal className="btn-icon" />
+                        <span>Export .sh script</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        onClick={() => {
+                          downloadText(
+                            `${safeFilename(folder.name, "folder")}.bat`,
+                            buildBatchScript(
+                              [{ folderName: folder.name, links }],
+                              "bat",
+                            ),
+                          );
+                          close();
+                        }}
+                      >
+                        <IconTerminal className="btn-icon" />
+                        <span>Export .bat script</span>
+                      </button>
                     </>
                   )}
                   {!isUnsorted && (
@@ -391,6 +425,46 @@ export function SavedList({ saved }: { saved: SavedApi }) {
                 >
                   <IconTerminal className="btn-icon" />
                   <span>Copy all ffmpeg</span>
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    downloadText(
+                      "m3u8-catcher-download.sh",
+                      buildBatchScript(
+                        groups.map((g) => ({
+                          folderName: g.folder.name,
+                          links: g.links,
+                        })),
+                        "sh",
+                      ),
+                    );
+                    close();
+                  }}
+                >
+                  <IconDownload className="btn-icon" />
+                  <span>Export all (.sh)</span>
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    downloadText(
+                      "m3u8-catcher-download.bat",
+                      buildBatchScript(
+                        groups.map((g) => ({
+                          folderName: g.folder.name,
+                          links: g.links,
+                        })),
+                        "bat",
+                      ),
+                    );
+                    close();
+                  }}
+                >
+                  <IconDownload className="btn-icon" />
+                  <span>Export all (.bat)</span>
                 </button>
                 <div className="menu-divider" />
                 <button
