@@ -1,4 +1,10 @@
-import type { DashRep, HeaderMap, PlaylistInfo, SavedLink, Variant } from "./types";
+import type {
+  DashRep,
+  HeaderMap,
+  PlaylistInfo,
+  SavedLink,
+  Variant,
+} from "./types";
 
 const esc = (s: string) => s.replace(/(["\\$`])/g, "\\$1");
 const escBat = (s: string) => s.replace(/%/g, "%%").replace(/"/g, '\\"');
@@ -50,7 +56,11 @@ export function ffmpegBatCmd(
     parts.push(`-headers "${joined}"`);
   }
 
-  parts.push(`-i "${url.replace(/%/g, "%%")}"`, "-c copy", `"${escBat(name)}.mp4"`);
+  parts.push(
+    `-i "${url.replace(/%/g, "%%")}"`,
+    "-c copy",
+    `"${escBat(name)}.mp4"`,
+  );
   return parts.join(" ");
 }
 
@@ -84,11 +94,14 @@ export function buildBatchScript(
     );
 
     const usedFiles = new Set<string>();
-    for (const link of links) {
+    for (const [index, link] of links.entries()) {
       const rawName = link.quality
         ? `${link.title} - ${link.quality}`
         : link.title;
-      let file = safeFilename(rawName, "video");
+      let file = safeFilename(
+        `${index + 1}. ${rawName}`,
+        `${index + 1}. video`,
+      );
       if (usedFiles.has(file)) {
         let n = 2;
         while (usedFiles.has(`${file} (${n})`)) n++;
@@ -235,7 +248,6 @@ export function storableHeaders(headers: HeaderMap): HeaderMap {
   if (headers["user-agent"]) out["user-agent"] = headers["user-agent"];
   return out;
 }
-
 
 const heightOf = (v: Variant) =>
   Number(/x(\d+)$/.exec(v.resolution ?? "")?.[1] ?? 0);
