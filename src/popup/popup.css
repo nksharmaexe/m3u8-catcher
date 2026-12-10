@@ -758,13 +758,113 @@ select:focus {
   border-top: 1px solid var(--border-subtle);
 }
 
+body.is-reordering,
+body.is-reordering * {
+  user-select: none;
+  cursor: grabbing !important;
+}
+
 .saved-item {
-  padding: 11px 14px;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 11px 14px 11px 6px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .saved-item:last-child {
   border-bottom: none;
+}
+
+.saved-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: grab;
+  touch-action: none;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.saved-item:hover .drag-handle,
+.drag-handle:focus-visible {
+  opacity: 1;
+  color: var(--text-muted);
+}
+
+.drag-handle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.saved-item.is-dragging {
+  opacity: 0.35;
+}
+
+.saved-item.drop-before::before,
+.saved-item.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  height: 2px;
+  background: var(--primary);
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.saved-item.drop-before::before {
+  top: -1px;
+}
+
+.saved-item.drop-after::after {
+  bottom: -1px;
+}
+
+.folder-head.drop-folder {
+  background: var(--primary-tint);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+
+.empty-sub.drop-folder {
+  background: var(--primary-tint);
+  color: var(--primary-tint-text);
+}
+
+.drag-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--popover-bg);
+  border: 1px solid var(--primary);
+  box-shadow: var(--popover-shadow);
+  opacity: 0.95;
+}
+
+.drag-preview-grip {
+  color: var(--primary-tint-text);
+  flex-shrink: 0;
 }
 
 .saved-title-row {

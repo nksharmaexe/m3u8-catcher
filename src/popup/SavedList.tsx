@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { buildBatchScript, ffmpegCmd, safeFilename } from "../lib";
+import type { ReorderTarget } from "../savedStore";
 import { UNSORTED } from "../types";
 import type { Folder, SavedLink } from "../types";
 import { CopyButton } from "./CopyButton";
@@ -11,6 +13,7 @@ import {
   IconDownload,
   IconExternal,
   IconFolder,
+  IconGripVertical,
   IconTerminal,
   IconTrash,
 } from "./Icons";
@@ -75,91 +78,191 @@ const exportAllData = (
   })),
 });
 
-function LinkRow({ link, saved }: { link: SavedLink; saved: SavedApi }) {
+interface ActiveDrag {
+  link: SavedLink;
+  sourceFolderId: string;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  initX: number;
+  initY: number;
+}
+
+const sameTarget = (a: ReorderTarget | null, b: ReorderTarget | null) =>
+  a?.folderId === b?.folderId &&
+  a?.targetId === b?.targetId &&
+  a?.position === b?.position;
+
+function findDropTarget(
+  container: HTMLElement | null,
+  clientY: number,
+  draggedId: string,
+  sourceFolderId: string,
+  folderLinks: Map<string, SavedLink[]>,
+): ReorderTarget | null {
+  if (!container) return null;
+
+  const linkEls = container.querySelectorAll<HTMLElement>("[data-link-id]");
+  for (const el of linkEls) {
+    const rect = el.getBoundingClientRect();
+    if (clientY < rect.top || clientY > rect.bottom) continue;
+
+    const targetId = el.dataset.linkId;
+    const folderId = el.dataset.folderId;
+    if (!targetId || !folderId) continue;
+    if (targetId === draggedId) return null;
+
+    const position = clientY < rect.top + rect.height / 2 ? "before" : "after";
+    if (folderId === sourceFolderId) {
+      const list = folderLinks.get(folderId) ?? [];
+      const dIdx = list.findIndex((l) => l.id === draggedId);
+      const tIdx = list.findIndex((l) => l.id === targetId);
+      if (
+        dIdx !== -1 &&
+        tIdx !== -1 &&
+        ((position === "before" && tIdx === dIdx + 1) ||
+          (position === "after" && tIdx === dIdx - 1))
+      ) {
+        return null;
+      }
+    }
+    return { folderId, targetId, position };
+  }
+
+  const folderEls = container.querySelectorAll<HTMLElement>(
+    "[data-folder-drop-id]",
+  );
+  for (const el of folderEls) {
+    const rect = el.getBoundingClientRect();
+    if (clientY < rect.top || clientY > rect.bottom) continue;
+    const folderId = el.dataset.folderDropId;
+    return folderId && folderId !== sourceFolderId ? { folderId } : null;
+  }
+
+  return null;
+}
+
+function LinkRow({
+  link,
+  saved,
+  isDragging,
+  dropPosition,
+  onStartDrag,
+}: {
+  link: SavedLink;
+  saved: SavedApi;
+  isDragging: boolean;
+  dropPosition?: "before" | "after";
+  onStartDrag: (e: ReactPointerEvent<HTMLButtonElement>, link: SavedLink) => void;
+}) {
   const currentFolderId = saved.folderOf(link);
+  const rowClass = [
+    "saved-item",
+    isDragging && "is-dragging",
+    dropPosition === "before" && "drop-before",
+    dropPosition === "after" && "drop-after",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <div className="saved-item">
-      <div className="saved-title-row" title={link.url}>
-        <span className="saved-title">{link.title}</span>
-        <div className="saved-badges">
-          {link.auto && (
-            <span className="tag auto-tag" title="Saved by auto-save">
-              Auto
-            </span>
-          )}
-          {link.quality && (
-            <span className="quality-pill">{link.quality}</span>
-          )}
-        </div>
-      </div>
+    <div
+      className={rowClass}
+      data-link-id={link.id}
+      data-folder-id={currentFolderId}
+    >
+      <button
+        type="button"
+        className="drag-handle"
+        title="Drag to reorder"
+        aria-label="Drag to reorder"
+        onPointerDown={(e) => onStartDrag(e, link)}
+      >
+        <IconGripVertical className="btn-icon" />
+      </button>
 
-      <div className="meta">{formatSavedDate(link.savedAt)}</div>
-
-      <div className="saved-actions-row">
-        <div className="saved-actions-left">
-          <CopyButton
-            label="Copy URL"
-            className="btn-ghost"
-            getText={() => link.url}
-          />
-          <CopyButton
-            label="ffmpeg"
-            className="btn-ghost"
-            icon={<IconTerminal className="btn-icon" />}
-            getText={() => cmdFor(link)}
-            title="Copy ffmpeg command"
-          />
-        </div>
-        <div className="saved-actions-right">
-          {link.pageUrl && (
-            <button
-              type="button"
-              className="btn-ghost btn-icon-only"
-              onClick={() => chrome.tabs.create({ url: link.pageUrl })}
-              title="Open original video page"
-              aria-label="Open original video page"
-            >
-              <IconExternal className="btn-icon" />
-            </button>
-          )}
-          <MoreMenu title="Link actions" buttonClassName="btn-ghost btn-icon-only">
-            {(close) => (
-              <>
-                <div className="menu-section-label">Move to folder</div>
-                {saved.folders.map((f) => {
-                  const active = f.id === currentFolderId;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`menu-item ${active ? "active" : ""}`}
-                      onClick={() => {
-                        if (!active) saved.move(link.id, f.id);
-                        close();
-                      }}
-                    >
-                      <IconFolder className="btn-icon" />
-                      <span className="menu-item-label">{f.name}</span>
-                      {active && <IconCheck className="btn-icon ml-auto" />}
-                    </button>
-                  );
-                })}
-                <div className="menu-divider" />
-                <button
-                  type="button"
-                  className="menu-item danger"
-                  onClick={() => {
-                    saved.remove(link.id);
-                    close();
-                  }}
-                >
-                  <IconTrash className="btn-icon" />
-                  <span>Remove</span>
-                </button>
-              </>
+      <div className="saved-item-body">
+        <div className="saved-title-row" title={link.url}>
+          <span className="saved-title">{link.title}</span>
+          <div className="saved-badges">
+            {link.auto && (
+              <span className="tag auto-tag" title="Saved by auto-save">
+                Auto
+              </span>
             )}
-          </MoreMenu>
+            {link.quality && (
+              <span className="quality-pill">{link.quality}</span>
+            )}
+          </div>
+        </div>
+
+        <div className="meta">{formatSavedDate(link.savedAt)}</div>
+
+        <div className="saved-actions-row">
+          <div className="saved-actions-left">
+            <CopyButton
+              label="Copy URL"
+              className="btn-ghost"
+              getText={() => link.url}
+            />
+            <CopyButton
+              label="ffmpeg"
+              className="btn-ghost"
+              icon={<IconTerminal className="btn-icon" />}
+              getText={() => cmdFor(link)}
+              title="Copy ffmpeg command"
+            />
+          </div>
+          <div className="saved-actions-right">
+            {link.pageUrl && (
+              <button
+                type="button"
+                className="btn-ghost btn-icon-only"
+                onClick={() => chrome.tabs.create({ url: link.pageUrl })}
+                title="Open original video page"
+                aria-label="Open original video page"
+              >
+                <IconExternal className="btn-icon" />
+              </button>
+            )}
+            <MoreMenu title="Link actions" buttonClassName="btn-ghost btn-icon-only">
+              {(close) => (
+                <>
+                  <div className="menu-section-label">Move to folder</div>
+                  {saved.folders.map((f) => {
+                    const active = f.id === currentFolderId;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`menu-item ${active ? "active" : ""}`}
+                        onClick={() => {
+                          if (!active) saved.move(link.id, f.id);
+                          close();
+                        }}
+                      >
+                        <IconFolder className="btn-icon" />
+                        <span className="menu-item-label">{f.name}</span>
+                        {active && <IconCheck className="btn-icon ml-auto" />}
+                      </button>
+                    );
+                  })}
+                  <div className="menu-divider" />
+                  <button
+                    type="button"
+                    className="menu-item danger"
+                    onClick={() => {
+                      saved.remove(link.id);
+                      close();
+                    }}
+                  >
+                    <IconTrash className="btn-icon" />
+                    <span>Remove</span>
+                  </button>
+                </>
+              )}
+            </MoreMenu>
+          </div>
         </div>
       </div>
     </div>
@@ -170,10 +273,16 @@ function FolderSection({
   folder,
   links,
   saved,
+  draggedId,
+  dropTarget,
+  onStartDrag,
 }: {
   folder: Folder;
   links: SavedLink[];
   saved: SavedApi;
+  draggedId: string | null;
+  dropTarget: ReorderTarget | null;
+  onStartDrag: (e: ReactPointerEvent<HTMLButtonElement>, link: SavedLink) => void;
 }) {
   // Only the folder new saves go to starts open; a manual toggle overrides that
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
@@ -190,9 +299,16 @@ function FolderSection({
     setRenaming(false);
   };
 
+  const isDropFolder =
+    dropTarget?.folderId === folder.id && !dropTarget.targetId;
+
   return (
     <section className="folder">
-      <div className="folder-head" onClick={toggleOpen}>
+      <div
+        className={`folder-head${isDropFolder ? " drop-folder" : ""}`}
+        data-folder-drop-id={folder.id}
+        onClick={toggleOpen}
+      >
         <button
           type="button"
           className="folder-toggle"
@@ -355,11 +471,25 @@ function FolderSection({
         (links.length ? (
           <div className="folder-items">
             {links.map((l) => (
-              <LinkRow key={l.id} link={l} saved={saved} />
+              <LinkRow
+                key={l.id}
+                link={l}
+                saved={saved}
+                isDragging={draggedId === l.id}
+                dropPosition={
+                  dropTarget?.targetId === l.id ? dropTarget.position : undefined
+                }
+                onStartDrag={onStartDrag}
+              />
             ))}
           </div>
         ) : (
-          <div className="empty-sub">No items in this folder</div>
+          <div
+            className={`empty-sub${isDropFolder ? " drop-folder" : ""}`}
+            data-folder-drop-id={folder.id}
+          >
+            No items in this folder
+          </div>
         ))}
     </section>
   );
@@ -367,7 +497,145 @@ function FolderSection({
 
 export function SavedList({ saved }: { saved: SavedApi }) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
+  const [dropTarget, setDropTarget] = useState<ReorderTarget | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const dropTargetRef = useRef<ReorderTarget | null>(null);
   const { items, folders } = saved;
+
+  const groups = useMemo(
+    () =>
+      folders
+        .map((folder) => ({
+          folder,
+          links: items.filter((l) => saved.folderOf(l) === folder.id),
+        }))
+        .filter((g) => g.folder.id !== UNSORTED || g.links.length > 0),
+    [folders, items, saved],
+  );
+
+  const folderLinksMap = useMemo(
+    () => new Map(groups.map((g) => [g.folder.id, g.links])),
+    [groups],
+  );
+  const folderLinksRef = useRef(folderLinksMap);
+  folderLinksRef.current = folderLinksMap;
+
+  const reorderRef = useRef(saved.reorder);
+  reorderRef.current = saved.reorder;
+
+  const dragSessionRef = useRef<{
+    link: SavedLink;
+    sourceFolderId: string;
+    startX: number;
+    startY: number;
+    offsetX: number;
+    offsetY: number;
+    width: number;
+    active: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const finish = (commit: boolean) => {
+      const session = dragSessionRef.current;
+      if (!session) return;
+      if (commit && session.active && dropTargetRef.current) {
+        reorderRef.current(session.link.id, dropTargetRef.current);
+      }
+      dragSessionRef.current = null;
+      dropTargetRef.current = null;
+      setActiveDrag(null);
+      setDropTarget(null);
+      document.body.classList.remove("is-reordering");
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session) return;
+
+      if (!session.active) {
+        if (Math.hypot(e.clientX - session.startX, e.clientY - session.startY) < 4) {
+          return;
+        }
+        session.active = true;
+        document.body.classList.add("is-reordering");
+        setActiveDrag({
+          link: session.link,
+          sourceFolderId: session.sourceFolderId,
+          offsetX: session.offsetX,
+          offsetY: session.offsetY,
+          width: session.width,
+          initX: e.clientX - session.offsetX,
+          initY: e.clientY - 17,
+        });
+      }
+
+      if (previewRef.current) {
+        previewRef.current.style.transform = `translate3d(${e.clientX - session.offsetX}px, ${e.clientY - 17}px, 0)`;
+      }
+
+      if (e.clientY < 32) {
+        window.scrollBy(0, -8);
+      } else if (e.clientY > window.innerHeight - 32) {
+        window.scrollBy(0, 8);
+      }
+
+      const next = findDropTarget(
+        listRef.current,
+        e.clientY,
+        session.link.id,
+        session.sourceFolderId,
+        folderLinksRef.current,
+      );
+      if (!sameTarget(dropTargetRef.current, next)) {
+        dropTargetRef.current = next;
+        setDropTarget(next);
+      }
+    };
+
+    const onPointerUp = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") finish(false);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onCancel);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onCancel);
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.classList.remove("is-reordering");
+    };
+  }, []);
+
+  const handleStartDrag = (
+    e: ReactPointerEvent<HTMLButtonElement>,
+    link: SavedLink,
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = e.currentTarget.closest(".saved-item");
+    if (!row) return;
+    const rect = row.getBoundingClientRect();
+    dragSessionRef.current = {
+      link,
+      sourceFolderId: saved.folderOf(link),
+      startX: e.clientX,
+      startY: e.clientY,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      width: rect.width,
+      active: false,
+    };
+  };
 
   if (!items.length && folders.length <= 1) {
     return (
@@ -381,13 +649,6 @@ export function SavedList({ saved }: { saved: SavedApi }) {
       </div>
     );
   }
-
-  const groups = folders
-    .map((folder) => ({
-      folder,
-      links: items.filter((l) => saved.folderOf(l) === folder.id),
-    }))
-    .filter((g) => g.folder.id !== UNSORTED || g.links.length > 0);
 
   const handleExportAll = () => {
     downloadJson(
@@ -495,16 +756,36 @@ export function SavedList({ saved }: { saved: SavedApi }) {
         </div>
       </div>
 
-      <div className="folders-list">
+      <div className="folders-list" ref={listRef}>
         {groups.map(({ folder, links }) => (
           <FolderSection
             key={folder.id}
             folder={folder}
             links={links}
             saved={saved}
+            draggedId={activeDrag?.link.id ?? null}
+            dropTarget={dropTarget}
+            onStartDrag={handleStartDrag}
           />
         ))}
       </div>
+
+      {activeDrag && (
+        <div
+          ref={previewRef}
+          className="drag-preview"
+          style={{
+            width: activeDrag.width,
+            transform: `translate3d(${activeDrag.initX}px, ${activeDrag.initY}px, 0)`,
+          }}
+        >
+          <IconGripVertical className="drag-preview-grip" />
+          <span className="saved-title">{activeDrag.link.title}</span>
+          {activeDrag.link.quality && (
+            <span className="quality-pill">{activeDrag.link.quality}</span>
+          )}
+        </div>
+      )}
     </>
   );
 }

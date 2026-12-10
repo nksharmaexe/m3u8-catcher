@@ -37,3 +37,47 @@ export function patchLink(id: string, patch: Partial<SavedLink>): Promise<void> 
     });
   });
 }
+
+export interface ReorderTarget {
+  folderId: string;
+  targetId?: string;
+  position?: "before" | "after";
+}
+
+/**
+ * Moves `draggedId` to `target.folderId`, optionally before or after `target.targetId`.
+ * Returns `null` if `draggedId` is missing or if the move produces no change.
+ */
+export function reorderLinks(
+  links: SavedLink[],
+  draggedId: string,
+  target: ReorderTarget,
+): SavedLink[] | null {
+  const dragged = links.find((l) => l.id === draggedId);
+  if (!dragged) return null;
+
+  const updated: SavedLink = { ...dragged, folderId: target.folderId };
+  const remaining = links.filter((l) => l.id !== draggedId);
+
+  let insertIndex = remaining.length;
+  if (target.targetId && target.targetId !== draggedId) {
+    const targetIdx = remaining.findIndex((l) => l.id === target.targetId);
+    if (targetIdx !== -1) {
+      insertIndex = target.position === "after" ? targetIdx + 1 : targetIdx;
+    }
+  }
+
+  const next = [
+    ...remaining.slice(0, insertIndex),
+    updated,
+    ...remaining.slice(insertIndex),
+  ];
+
+  const unchanged =
+    next.length === links.length &&
+    next.every((l, i) => {
+      const prev = links[i];
+      return prev !== undefined && l.id === prev.id && l.folderId === prev.folderId;
+    });
+  return unchanged ? null : next;
+}

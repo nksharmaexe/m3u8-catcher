@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CURRENT_FOLDER_KEY, FOLDERS_KEY, SAVED_KEY, UNSORTED } from "../types";
 import type { Folder, SavedLink } from "../types";
-import { readAll, withSavedLock } from "../savedStore";
+import { readAll, reorderLinks, withSavedLock } from "../savedStore";
+import type { ReorderTarget } from "../savedStore";
 
 const UNSORTED_FOLDER: Folder = {
   id: UNSORTED,
@@ -18,6 +19,7 @@ export interface SavedApi {
   save: (link: SavedLink) => void;
   remove: (id: string) => void;
   move: (id: string, folderId: string) => void;
+  reorder: (id: string, target: ReorderTarget) => void;
   clear: () => void;
   setCurrentFolder: (folderId: string) => void;
   addFolder: (name: string) => Promise<void>;
@@ -101,6 +103,15 @@ export function useSaved(): SavedApi {
     });
   }, []);
 
+  const reorder = useCallback((id: string, target: ReorderTarget) => {
+    setItems((prev) => reorderLinks(prev, id, target) ?? prev);
+    void withSavedLock(async () => {
+      const { links } = await readAll();
+      const next = reorderLinks(links, id, target);
+      if (next) await chrome.storage.local.set({ [SAVED_KEY]: next });
+    });
+  }, []);
+
   const clear = useCallback(() => {
     void chrome.storage.local.set({ [SAVED_KEY]: [] });
   }, []);
@@ -156,6 +167,7 @@ export function useSaved(): SavedApi {
     save,
     remove,
     move,
+    reorder,
     clear,
     setCurrentFolder,
     addFolder,
