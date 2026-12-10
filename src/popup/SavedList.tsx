@@ -175,7 +175,10 @@ function FolderSection({
   links: SavedLink[];
   saved: SavedApi;
 }) {
-  const [open, setOpen] = useState(true);
+  // Only the folder new saves go to starts open; a manual toggle overrides that
+  const [manualOpen, setManualOpen] = useState<boolean | null>(null);
+  const open = manualOpen ?? folder.id === saved.currentFolderId;
+  const toggleOpen = () => setManualOpen(!open);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(folder.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -189,14 +192,14 @@ function FolderSection({
 
   return (
     <section className="folder">
-      <div className="folder-head" onClick={() => setOpen((o) => !o)}>
+      <div className="folder-head" onClick={toggleOpen}>
         <button
           type="button"
           className="folder-toggle"
           aria-label={open ? "Collapse folder" : "Expand folder"}
           onClick={(e) => {
             e.stopPropagation();
-            setOpen((o) => !o);
+            toggleOpen();
           }}
         >
           <IconChevron open={open} />
