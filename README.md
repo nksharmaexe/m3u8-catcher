@@ -1,14 +1,19 @@
-# M3U8 Catcher
+<p align="center">
+  <img src="assets/icon.svg" alt="M3U8 Catcher logo" width="64" height="64" />
+</p>
 
-A Chrome extension (Manifest V3) that detects HLS (`.m3u8`) and DASH (`.mpd`) video streams loaded by the current tab, inspects master playlist variants, generates ready-to-run `ffmpeg` commands with captured headers, and organizes saved streams into folders.
+<h1 align="center">M3U8 Catcher</h1>
+
+A Chrome extension (Manifest V3) that detects HLS (`.m3u8`) and DASH (`.mpd`) video streams loaded by the current tab, inspects playlist variants, generates ready-to-run `ffmpeg` commands with captured headers, organizes saved streams into folders, and exports JSON or batch download scripts.
 
 ## Features
 
-- **Automatic Stream Detection**: Captures `.m3u8` / `.mpd` requests per tab with relevant headers (`Referer`, `Origin`, `User-Agent`).
-- **Master Playlist Inspection**: Lists all available video qualities and bitrates, highlighting the currently playing variant.
-- **One-Click Copy**: Copy raw stream URLs or complete `ffmpeg` download commands (`-c copy` with headers).
-- **Folders & Saved Library**: Save individual variants or playlists into custom folders, move items between folders, and export folders or your entire library as JSON.
-- **1080p Auto-Save**: Optionally auto-save 1080p variants into the currently selected folder.
+- **Automatic Stream Detection**: Captures `.m3u8` / `.mpd` requests per tab (by URL or `Content-Type`) along with request headers. Live `ffmpeg` commands include `Referer`, `Origin`, `User-Agent`, `Cookie`, and `Authorization`; sensitive headers (`Cookie`, `Authorization`) are stripped before saving links to disk.
+- **Playlist Inspection**: Parses HLS master playlists (listing qualities and bitrates and highlighting the currently playing variant) and DASH manifests (listing video/audio representations and flagging `ContentProtection`/DRM).
+- **One-Click Copy**: Copy raw stream URLs or complete `ffmpeg` download commands (`-c copy` with headers) for individual streams, a whole folder, or all saved links.
+- **Folders & Saved Library**: Save streams or variants into custom folders (create, rename, delete), reorder items within a folder or drag them across folders, and move items via the menu. Only the currently selected folder opens by default (manual toggles override it).
+- **Export (JSON, `.sh`, `.bat`)**: Export a single folder or your entire library as JSON, or as ready-to-run bash (`.sh`) / Windows (`.bat`) batch scripts with per-folder subdirectories and indexed, deduplicated, OS-safe filenames.
+- **1080p Auto-Save**: Optionally auto-save 1080p HLS variants into the currently selected folder, with brief status feedback on the extension badge (`✓` saved, `!` error).
 
 ## Getting Started
 
@@ -39,14 +44,18 @@ npm run dev
 ## Project Structure
 
 ```text
+├── assets/
+│   ├── icon.svg            # Source extension logo (SVG)
+│   └── icon-small.svg      # Pixel-aligned small logo (16px / 32px)
 ├── public/
+│   ├── icons/              # Extension PNG icons (16, 32, 48, 128)
 │   └── manifest.json       # Chrome extension manifest (MV3)
 ├── src/
 │   ├── background.ts       # Service worker for webRequest capture & auto-save
-│   ├── lib.ts              # Playlist parsers (HLS/DASH), ffmpeg command builder
-│   ├── savedStore.ts       # Chrome storage & Web Locks synchronization
+│   ├── lib.ts              # Playlist parsers (HLS/DASH), ffmpeg & .sh/.bat builders, filename sanitization
+│   ├── savedStore.ts       # Chrome storage, Web Locks sync, and link reordering
 │   ├── types.ts            # Shared TypeScript types and storage keys
-│   └── popup/              # React popup UI
+│   └── popup/              # React popup UI (including SavedList drag-and-drop & download.ts)
 ├── popup.html              # Popup entry HTML
 ├── vite.config.ts          # Vite build config
 └── tsconfig.json           # TypeScript config
